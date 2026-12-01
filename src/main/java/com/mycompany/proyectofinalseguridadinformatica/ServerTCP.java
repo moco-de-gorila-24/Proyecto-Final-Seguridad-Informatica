@@ -28,17 +28,21 @@ public class ServerTCP {
     private static final Set<String> usuariosConectados = ConcurrentHashMap.newKeySet();
 
     private static final Usuario[] usuarios = {
-        new Usuario("Angel", "12345"),
-        new Usuario("Jorge", "abc123"),
-        new Usuario("Luis", "password"),
-        new Usuario("4", "password"),
-        new Usuario("5", "password"),
-        new Usuario("6", "password"),
-        new Usuario("7", "password"),
-        new Usuario("8", "password"),
-        new Usuario("9", "password"),
-        new Usuario("10", "password"),
-        new Usuario("11", "password")
+
+        new Usuario("admin", "Admin123!", "ADMIN"),
+
+        new Usuario("Angel", "12345", "VOTANTE"),
+        new Usuario("Jorge", "abc123", "VOTANTE"),
+        new Usuario("Luis", "password", "VOTANTE"),
+
+        new Usuario("4", "password", "VOTANTE"),
+        new Usuario("5", "password", "VOTANTE"),
+        new Usuario("6", "password", "VOTANTE"),
+        new Usuario("7", "password", "VOTANTE"),
+        new Usuario("8", "password", "VOTANTE"),
+        new Usuario("9", "password", "VOTANTE"),
+        new Usuario("10", "password", "VOTANTE"),
+        new Usuario("11", "password", "VOTANTE")
     };
 
     public static void main(String[] args) {
@@ -51,7 +55,7 @@ public class ServerTCP {
                 Socket cliente = servidor.accept();
 
                 if (limite.tryAcquire()) {
-                    
+
                     Thread hilo = new Thread(new ManejadorCliente(cliente));
                     hilo.start();
                 } else {
@@ -60,11 +64,11 @@ public class ServerTCP {
                     }
 
                     cliente.close();
-                    System.out.println("Conexion rechazada. Limite alcanzado.");
                 }
             }
         } catch (IOException e) {
             System.out.println("Error al iniciar el servidor:");
+            e.printStackTrace();
         }
     }
 
@@ -85,46 +89,41 @@ public class ServerTCP {
                 BufferedReader entrada = new BufferedReader(new InputStreamReader(cliente.getInputStream()));
                 PrintWriter salida = new PrintWriter(cliente.getOutputStream(), true)
             ) {
-
-                // Solicitar credenciales
+                
                 salida.println("AUTENTICACION");
 
                 String nombre = entrada.readLine();
                 String contrasenia = entrada.readLine();
+                Usuario usuario = autenticar(nombre, contrasenia);
 
-                // Validar credenciales
-                if (nombre == null || contrasenia == null || !autenticar(nombre, contrasenia)) {
-                    salida.println("RECHAZADO|Nombre o contraseña incorrectos.");
+                if (usuario == null) {
+                    salida.println("RECHAZADO|Credenciales incorrectas.");
                     return;
                 }
 
-                // Normalizar el nombre para evitar conexiones duplicadas por mayusculas
-                String nombreNormalizado = nombre.trim().toLowerCase(Locale.ROOT);
+                String nombreNormalizado = usuario.getNombre().toLowerCase(Locale.ROOT);
 
-                // Intentar registrar al usuario activo
                 if (!usuariosConectados.add(nombreNormalizado)) {
                     salida.println("RECHAZADO|Este usuario ya tiene una sesion activa.");
-                    System.out.println("Intento de conexion duplicada: " + nombre);
-
                     return;
                 }
 
-                // El usuario ya quedo registrado
                 nombreUsuarioActivo = nombreNormalizado;
                 autenticado = true;
                 int cantidad = conexionesActivas.incrementAndGet();
 
-                System.out.println("Cliente conectado: " + nombre + " | Conexiones: " + cantidad);
-                salida.println("ACEPTADO|Bienvenido " + nombre + ". Conexiones: " + cantidad + "/" + MAX_CONEXIONES);
-                String mensaje;
+                System.out.println("Usuario conectado: " + usuario.getNombre() + " | Rol: " + usuario.getRol() + " | Conexiones: " + cantidad);
+                salida.println("ACEPTADO|" + usuario.getRol() + "|Bienvenido " + usuario.getNombre() + ". Conexiones: " + cantidad + "/" + MAX_CONEXIONES);
+                String comando;
 
-                while ((mensaje = entrada.readLine()) != null) {
-                    if (mensaje.equalsIgnoreCase("SALIR")) {
-                        salida.println("DESCONEXION_OK|Te has desconectado.");
+                while ((comando = entrada.readLine()) != null) {
+                    if (comando.equalsIgnoreCase("SALIR")) {
+                        salida.println("OK|Sesion finalizada.");
                         break;
-                    } else {
-                        salida.println("MENSAJE|Servidor recibio: " + mensaje);
                     }
+                    
+                    String respuesta = procesarComando(comando, usuario);
+                    salida.println(respuesta.replace("\n", " ; "));
                 }
 
             } catch (IOException e) {
@@ -136,24 +135,124 @@ public class ServerTCP {
                     cliente.close();
                 } catch (IOException e) {
                 }
-                
-                // Liberar usuario solo si fue autenticado
+
                 if (autenticado) {
                     usuariosConectados.remove(nombreUsuarioActivo);
                     int cantidad = conexionesActivas.decrementAndGet();
-                    System.out.println("Cliente desconectado. Conexiones activas: " + cantidad);
+                    System.out.println("Cliente desconectado. Conexiones: " + cantidad);
                 }
 
                 limite.release();
             }
         }
     }
-    private static boolean autenticar(String nombre, String contrasenia) {
+
+    private static Usuario autenticar(String nombre, String contrasenia) {
+        if (nombre == null || contrasenia == null) {
+            return null;
+        }
+
         for (Usuario usuario : usuarios) {
-            if (usuario.getNombre().equals(nombre) && usuario.getContrasenia().equals(contrasenia)) {
-                return true;
+            if (usuario.getNombre().equalsIgnoreCase(nombre.trim()) && usuario.getContrasenia().equals(contrasenia)) {
+                return usuario;
             }
         }
-        return false;
+
+        return null;
+    }
+
+    private static String procesarComando(String comando, Usuario usuario) {
+        
+        try {
+            
+            String[] partes = comando.split("\\|", -1);
+            String accion = partes[0].toUpperCase(Locale.ROOT);
+
+            boolean esAdmin = usuario.getRol().equals("ADMIN");
+            boolean esVotante = usuario.getRol().equals("VOTANTE");
+
+            switch (accion) {
+
+                case "CREAR_ELECCION":
+                    if (!esAdmin) {
+                        return "ERROR|No tienes permisos de administrador.";
+                    }
+
+                    if (partes.length != 2) {
+                        return "ERROR|Datos incorrectos.";
+                    }
+
+                    return SistemaVotaciones.crearEleccion(partes[1]);
+
+                case "AGREGAR_CANDIDATO":
+                    if (!esAdmin) {
+                        return "ERROR|Acceso denegado.";
+                    }
+
+                    if (partes.length != 4) {
+                        return "ERROR|Datos incorrectos.";
+                    }
+
+                    return SistemaVotaciones.agregarCandidato(Integer.parseInt(partes[1]), partes[2], partes[3]);
+
+                case "ABRIR_ELECCION":
+                    if (!esAdmin) {
+                        return "ERROR|Acceso denegado.";
+                    }
+
+                    return SistemaVotaciones.abrirEleccion(Integer.parseInt(partes[1]));
+
+                case "CERRAR_ELECCION":
+                    if (!esAdmin) {
+                        return "ERROR|Acceso denegado.";
+                    }
+
+                    return SistemaVotaciones.cerrarEleccion(Integer.parseInt(partes[1]));
+
+                case "PUBLICAR_RESULTADOS":
+                    if (!esAdmin) {
+                        return "ERROR|Acceso denegado.";
+                    }
+
+                    return SistemaVotaciones.publicarResultados(Integer.parseInt(partes[1]));
+
+                case "VERIFICAR_HASHES":
+                    if (!esAdmin) {
+                        return "ERROR|Acceso denegado.";
+                    }
+
+                    return SistemaVotaciones.verificarCadenaHashes(Integer.parseInt(partes[1]));
+
+                case "LISTAR_ELECCIONES":
+                    return SistemaVotaciones.listarElecciones();
+
+                case "LISTAR_CANDIDATOS":
+                    if (!esVotante && !esAdmin) {
+                        return "ERROR|Rol no autorizado.";
+                    }
+
+                    return SistemaVotaciones.listarCandidatos(Integer.parseInt(partes[1]));
+
+                case "VOTAR":
+                    if (!esVotante) {
+                        return "ERROR|Solo los votantes pueden emitir votos.";
+                    }
+
+                    if (partes.length != 3) {
+                        return "ERROR|Datos incorrectos.";
+                    }
+
+                    return SistemaVotaciones.emitirVoto(usuario.getNombre(), Integer.parseInt(partes[1]), Integer.parseInt(partes[2]));
+
+                default:
+                    return "ERROR|Comando no reconocido.";
+            }
+
+        } catch (NumberFormatException e) {
+            return "ERROR|Identificador invalido.";
+
+        } catch (Exception e) {
+            return "ERROR|No se pudo procesar la solicitud.";
+        }
     }
 }

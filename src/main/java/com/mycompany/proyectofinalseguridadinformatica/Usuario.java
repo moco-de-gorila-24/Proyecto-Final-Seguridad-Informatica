@@ -6,9 +6,10 @@ public class Usuario {
     private String contrasenia;
     private String rol;
 
-    public Usuario(String nombre, String contrasenia) {
+    public Usuario(String nombre, String contrasenia, String rol) {
         this.nombre = nombre;
         this.contrasenia = contrasenia;
+        this.rol = rol;
     }
 
     public String getNombre() {
@@ -25,5 +26,13 @@ public class Usuario {
 
     public void setContrasenia(String contrasenia) {
         this.contrasenia = contrasenia;
+    }
+
+    public String getRol() {
+        return rol;
+    }
+
+    public void setRol(String rol) {
+        this.rol = rol;
     }
 }
