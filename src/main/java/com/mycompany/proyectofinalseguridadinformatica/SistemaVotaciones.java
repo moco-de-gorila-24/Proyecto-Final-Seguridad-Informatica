@@ -4,6 +4,10 @@
  */
 package com.mycompany.proyectofinalseguridadinformatica;
 
+import com.mycompany.proyectofinalseguridadinformatica.Entidades.Candidato;
+import com.mycompany.proyectofinalseguridadinformatica.Entidades.Eleccion;
+import com.mycompany.proyectofinalseguridadinformatica.Entidades.Voto;
+
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
